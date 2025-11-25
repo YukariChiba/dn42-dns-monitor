@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DN42 DNS Monitor</title>
+    <style>
+        /* --- Global Reset --- */
+        *, *::before, *::after { box-sizing: border-box; }
+
+        :root {
+            --bg-color: #f4f6f8;
+            --card-bg: #ffffff;
+            --text-main: #2c3e50;
+            --text-sub: #6c757d;
+            --border-color: #e9ecef;
+            --primary: #007bff;
+            --success: #28a745;
+            --warning: #ffc107;
+            --danger: #dc3545;
+            --dnssec: #6f42c1;
+            --mx-bg: #e2e6ea;
+            --mx-text: #495057;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        /* --- Header --- */
+        .header-section { text-align: center; margin-bottom: 20px; }
+        h1 { color: #333; margin: 0 0 10px 0; }
+        .update-time { font-size: 0.9em; color: var(--text-sub); background: #e9ecef; padding: 4px 12px; border-radius: 20px; display: inline-block; }
+
+        /* --- Stats --- */
+        .stats-dashboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: var(--card-bg); padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); text-align: center; border-top: 4px solid var(--primary); }
+        .stat-card.success { border-color: var(--success); }
+        .stat-card.danger { border-color: var(--danger); }
+        .stat-value { font-size: 1.8em; font-weight: bold; display: block; margin-bottom: 5px; }
+        .stat-label { font-size: 0.75em; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; }
+
+        /* --- Toolbar --- */
+        .toolbar { background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; flex-direction: column; gap: 15px; width: 100%; }
+        .toolbar-row { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; }
+        .search-box { flex: 1; min-width: 200px; }
+        .search-box input { width: 100%; padding: 10px 15px; border: 1px solid #ced4da; border-radius: 6px; font-size: 15px; }
+        .filter-group { display: flex; align-items: center; gap: 10px; font-size: 0.9em; color: var(--text-main); }
+        .filter-label { font-weight: 600; color: var(--text-sub); margin-right: 5px; }
+        select { padding: 6px 10px; border-radius: 4px; border: 1px solid #ced4da; background: #fff; }
+        .radio-group { display: flex; gap: 12px; flex-wrap: wrap; }
+        .radio-group label { cursor: pointer; display: flex; align-items: center; gap: 4px; }
+
+        /* --- Table --- */
+        .table-container { background: var(--card-bg); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); overflow: hidden; width: 100%; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        th, td { padding: 15px; text-align: left; border-bottom: 1px solid var(--border-color); vertical-align: top; word-wrap: break-word; }
+        th { background-color: #f8f9fa; color: #495057; font-weight: 600; text-transform: uppercase; font-size: 0.85em; }
+        tr:hover { background-color: #fafafa; }
+
+        /* --- Domain & MX --- */
+        .domain-cell-content { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+        .domain-badge { display: inline-block; padding: 6px 12px; border-radius: 6px; font-weight: 600; font-size: 0.95em; color: white; min-width: 120px; text-align: center; }
+        .domain-ok { background-color: var(--success); }
+        .domain-partial { background-color: var(--warning); color: #333; }
+        .domain-fail { background-color: var(--danger); }
+        
+        .mx-info { font-size: 0.85em; background-color: var(--mx-bg); color: var(--mx-text); padding: 4px 8px; border-radius: 4px; border: 1px solid #dce4ec; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; cursor: pointer; transition: background 0.2s; }
+        .mx-info:hover { background-color: #d1d7de; }
+        .mx-pref { font-weight: bold; color: var(--primary); background: rgba(255,255,255,0.6); padding: 0 4px; border-radius: 3px; }
+
+        /* --- Resolver Chips --- */
+        .resolvers-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+        .resolver-chip { background: #fff; border: 1px solid #dee2e6; border-radius: 4px; padding: 6px 12px; font-size: 0.95em; display: flex; align-items: center; gap: 10px; transition: all 0.2s; cursor: pointer; }
+        .resolver-chip:hover { border-color: #adb5bd; transform: translateY(-1px); box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .status-indicator { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+        .bg-green { background-color: var(--success); }
+        .bg-red { background-color: var(--danger); }
+        .resolver-ip { font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; color: #333; font-size: 1.1em; font-weight: 500; }
+        .resolver-meta { color: #888; font-size: 0.9em; padding-left: 8px; border-left: 1px solid #eee; white-space: nowrap; }
+        .dnssec-badge { font-size: 0.8em; background-color: var(--dnssec); color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold; }
+
+        /* --- Modal (Popup) Styles --- */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.5); z-index: 1000;
+            display: flex; justify-content: center; align-items: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.2s;
+        }
+        .modal-overlay.active { opacity: 1; pointer-events: auto; }
+        
+        .modal-window {
+            background: #fff; width: 90%; max-width: 800px; max-height: 90vh;
+            border-radius: 8px; box-shadow: 0 5px 25px rgba(0,0,0,0.2);
+            display: flex; flex-direction: column; overflow: hidden;
+        }
+        
+        .modal-header {
+            padding: 15px 20px; border-bottom: 1px solid #eee;
+            display: flex; justify-content: space-between; align-items: center;
+            background: #f8f9fa;
+        }
+        .modal-title { font-weight: bold; font-size: 1.1em; color: #333; }
+        .modal-close { cursor: pointer; font-size: 1.5em; color: #999; line-height: 1; }
+        .modal-close:hover { color: #333; }
+        
+        .modal-body { padding: 20px; overflow-y: auto; }
+
+        /* --- Modal Record Table --- */
+        .detail-section { margin-bottom: 20px; }
+        .detail-section h4 { margin: 0 0 10px 0; font-size: 0.9em; text-transform: uppercase; color: #666; border-left: 4px solid var(--primary); padding-left: 8px; }
+        
+        .record-table { width: 100%; border-collapse: collapse; font-size: 0.9em; border: 1px solid #eee; }
+        .record-table th, .record-table td { padding: 8px 12px; border-bottom: 1px solid #eee; text-align: left; }
+        .record-table th { background: #f1f3f5; color: #495057; font-weight: 600; width: 80px; }
+        .record-table tr:last-child td { border-bottom: none; }
+        .record-table code { font-family: monospace; color: #d63384; word-break: break-all; }
+        .type-badge { font-size: 0.8em; background: #e9ecef; padding: 2px 6px; border-radius: 4px; font-weight: bold; color: #495057; }
+        
+        #loading { text-align: center; padding: 40px; color: var(--text-sub); }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header-section">
+        <h1>DN42 DNS Monitor</h1>
+        <div id="timestampDisplay" class="update-time hidden">Updated: -</div>
+    </div>
+
+    <div id="loading">Loading compressed data...<br><small>Requires modern browser (DecompressionStream)</small></div>
+
+    <div id="statsBar" class="stats-dashboard hidden">
+        <div class="stat-card"> <span class="stat-value" id="countDomains">0</span> <span class="stat-label">Domains</span> </div>
+        <div class="stat-card"> <span class="stat-value" id="countResolvers">0</span> <span class="stat-label">Resolvers</span> </div>
+        <div class="stat-card success"> <span class="stat-value" id="countSuccess">0</span> <span class="stat-label">NOERROR</span> </div>
+        <div class="stat-card danger"> <span class="stat-value" id="countFail">0</span> <span class="stat-label">Errors</span> </div>
+    </div>
+
+    <div class="toolbar hidden" id="toolbarBox">
+        <div class="toolbar-row">
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="Search domain, MX, or IP..." autocomplete="off">
+            </div>
+        </div>
+        <div class="toolbar-row" style="justify-content: space-between;">
+            <div class="filter-group">
+                <span class="filter-label">Protocol:</span>
+                <div class="radio-group">
+                    <label><input type="radio" name="ipFilter" value="both" checked> Both</label>
+                    <label><input type="radio" name="ipFilter" value="v4"> IPv4</label>
+                    <label><input type="radio" name="ipFilter" value="v6"> IPv6</label>
+                </div>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Status:</span>
+                <div class="radio-group">
+                    <label><input type="radio" name="statusFilter" value="all" checked> All</label>
+                    <label><input type="radio" name="statusFilter" value="ok"> OK</label>
+                    <label><input type="radio" name="statusFilter" value="partial"> Partial</label>
+                    <label><input type="radio" name="statusFilter" value="fail"> Fail</label>
+                </div>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Sort:</span>
+                <select id="sortSelect">
+                    <option value="asc">Domain (A-Z)</option>
+                    <option value="desc">Domain (Z-A)</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <div class="table-container hidden" id="tableWrapper">
+        <table id="dnsTable">
+            <thead>
+                <tr>
+                    <th style="width: 25%;">Domain / MX</th>
+                    <th>Resolvers Status</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Structure -->
+<div id="detailModal" class="modal-overlay">
+    <div class="modal-window">
+        <div class="modal-header">
+            <div class="modal-title" id="modalTitle">Details</div>
+            <div class="modal-close" onclick="closeModal()">&times;</div>
+        </div>
+        <div class="modal-body" id="modalContent">
+            <!-- Dynamic Content Here -->
+        </div>
+    </div>
+</div>
+
+<script>
+    let rawDnsData = null; 
+    let rawMxData = null;
+
+    async function fetchGzipJson(url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Failed to load ${url}`);
+        const ds = new DecompressionStream('gzip');
+        const decompressedStream = response.body.pipeThrough(ds);
+        return await new Response(decompressedStream).json();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        Promise.all([
+            fetchGzipJson('data/probe.result.json.gz.txt'),
+            fetchGzipJson('data/mx.result.json.gz.txt'),
+            fetch('data/timestamp.json').then(r => r.json())
+        ])
+        .then(([dnsData, mxData, tsData]) => {
+            rawDnsData = dnsData;
+            rawMxData = mxData;
+            
+            if (tsData) {
+                const ts = typeof tsData === 'number' ? tsData : (tsData.timestamp || 0);
+                if (ts > 0) {
+                    document.getElementById('timestampDisplay').textContent = `Last Updated: ${new Date(ts * 1000).toLocaleString()}`;
+                    document.getElementById('timestampDisplay').classList.remove('hidden');
+                }
+            }
+
+            updateView();
+            document.getElementById('loading').classList.add('hidden');
+            document.getElementById('statsBar').classList.remove('hidden');
+            document.getElementById('toolbarBox').classList.remove('hidden');
+            document.getElementById('tableWrapper').classList.remove('hidden');
+            bindEvents();
+        })
+        .catch(err => {
+            document.getElementById('loading').innerHTML = `<h3 style="color:red">Load Failed</h3><p>${err.message}</p>`;
+        });
+    });
+
+    function bindEvents() {
+        const triggers = [
+            document.getElementById('searchInput'),
+            document.getElementById('sortSelect'),
+            ...document.querySelectorAll('input[name="ipFilter"]'),
+            ...document.querySelectorAll('input[name="statusFilter"]')
+        ];
+        triggers.forEach(el => el.addEventListener(el.tagName === 'INPUT' && el.type === 'text' ? 'keyup' : 'change', updateView));
+        
+        // Close modal on outside click
+        document.getElementById('detailModal').addEventListener('click', (e) => {
+            if(e.target === document.getElementById('detailModal')) closeModal();
+        });
+        
+        // Escape key to close
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeModal();
+        });
+    }
+
+    function isIPv6(ip) { return ip.includes('[') || (ip.match(/:/g) || []).length > 1; }
+
+    function updateView() {
+        const searchText = document.getElementById('searchInput').value.toLowerCase();
+        const ipFilter = document.querySelector('input[name="ipFilter"]:checked').value;
+        const statusFilter = document.querySelector('input[name="statusFilter"]:checked').value;
+        const sortOrder = document.getElementById('sortSelect').value;
+
+        const tbody = document.querySelector('#dnsTable tbody');
+        tbody.innerHTML = '';
+        
+        let totalDomains = 0, totalResolvers = 0, totalSuccess = 0, totalFail = 0;
+        let entries = Object.entries(rawDnsData).sort((a, b) => sortOrder === 'asc' ? a[0].localeCompare(b[0]) : b[0].localeCompare(a[0]));
+
+        for (const [domain, results] of entries) {
+            const filteredResolvers = results.filter(item => {
+                const rawIp = item.data?.resolver || item.resolver || '';
+                const isV6 = isIPv6(rawIp);
+                return ipFilter === 'both' ? true : (ipFilter === 'v4' ? !isV6 : isV6);
+            });
+
+            if (filteredResolvers.length === 0) continue;
+
+            let successCount = 0, failCount = 0;
+            filteredResolvers.forEach(r => r.status === 'NOERROR' ? successCount++ : failCount++);
+
+            let domainStatus = (successCount > 0 && failCount === 0) ? 'ok' : (successCount > 0 ? 'partial' : 'fail');
+            if (statusFilter !== 'all' && statusFilter !== domainStatus) continue;
+
+            let matchText = domain + filteredResolvers.map(r => r.data?.resolver || r.resolver || '').join(' ');
+            if (rawMxData && rawMxData[domain]) matchText += ' ' + (rawMxData[domain].answer || '');
+            
+            if (searchText && !matchText.toLowerCase().includes(searchText)) continue;
+
+            totalDomains++;
+            totalResolvers += filteredResolvers.length;
+            totalSuccess += successCount;
+            totalFail += failCount;
+
+            const row = document.createElement('tr');
+            
+            // --- Domain & MX Column ---
+            const domainCell = document.createElement('td');
+            const domainWrapper = document.createElement('div');
+            domainWrapper.className = 'domain-cell-content';
+            
+            const badge = document.createElement('span');
+            badge.className = `domain-badge domain-${domainStatus}`;
+            badge.textContent = domain;
+            domainWrapper.appendChild(badge);
+
+            if (rawMxData && rawMxData[domain]) {
+                const mx = rawMxData[domain];
+                const mxServer = mx.answer ? mx.answer.replace(/\.$/, '') : 'Unknown';
+                const mxDiv = document.createElement('div');
+                mxDiv.className = 'mx-info';
+                mxDiv.innerHTML = `<span class="mx-pref">${mx.preference}</span> ${mxServer}`;
+                // Click to Open MX Modal
+                mxDiv.onclick = () => openMxModal(domain, mx);
+                domainWrapper.appendChild(mxDiv);
+            }
+            domainCell.appendChild(domainWrapper);
+            row.appendChild(domainCell);
+
+            // --- Resolvers Column ---
+            const resultsCell = document.createElement('td');
+            const grid = document.createElement('div');
+            grid.className = 'resolvers-grid';
+
+            filteredResolvers.forEach(item => {
+                const isOk = item.status === 'NOERROR';
+                let rawIp = item.data?.resolver || item.resolver || '?';
+                let displayIp = rawIp.replace(/:\d+$/, ''); 
+                const hasDNSSEC = item.data?.answers?.some(ans => ans.type === 'RRSIG');
+                const duration = (item.duration * 1000).toFixed(0) + 'ms';
+                
+                const chip = document.createElement('div');
+                chip.className = 'resolver-chip';
+                let content = `<span class="status-indicator ${isOk ? 'bg-green' : 'bg-red'}"></span>
+                               <span class="resolver-ip">${displayIp}</span>`;
+                if (hasDNSSEC) content += `<span class="dnssec-badge">SEC</span>`;
+                content += `<span class="resolver-meta">${isOk ? duration : (item.status || 'ERR')}</span>`;
+                chip.innerHTML = content;
+                
+                // Click to Open DNS Modal
+                chip.onclick = () => openDnsModal(domain, displayIp, item);
+                
+                grid.appendChild(chip);
+            });
+
+            resultsCell.appendChild(grid);
+            row.appendChild(resultsCell);
+            tbody.appendChild(row);
+        }
+
+        document.getElementById('countDomains').textContent = totalDomains;
+        document.getElementById('countResolvers').textContent = totalResolvers;
+        document.getElementById('countSuccess').textContent = totalSuccess;
+        document.getElementById('countFail').textContent = totalFail;
+    }
+
+    // --- Modal Logic ---
+
+    function openModal(title, contentHtml) {
+        document.getElementById('modalTitle').textContent = title;
+        document.getElementById('modalContent').innerHTML = contentHtml;
+        document.getElementById('detailModal').classList.add('active');
+    }
+
+    function closeModal() {
+        document.getElementById('detailModal').classList.remove('active');
+    }
+
+    function formatTtl(ttl) {
+        if (!ttl) return '-';
+        if (ttl < 60) return `${ttl}s`;
+        if (ttl < 3600) return `${ttl} (${Math.floor(ttl/60)}m)`;
+        return `${ttl} (${(ttl/3600).toFixed(1)}h)`;
+    }
+
+    // Parse RRSIG date format YYYYMMDDHHmmss
+    function formatRrsigDate(dateStr) {
+        if (!dateStr || dateStr.length !== 14) return dateStr;
+        const y = dateStr.slice(0,4), m = dateStr.slice(4,6), d = dateStr.slice(6,8);
+        const h = dateStr.slice(8,10), min = dateStr.slice(10,12), s = dateStr.slice(12,14);
+        return `${y}-${m}-${d} ${h}:${min}:${s}`;
+    }
+
+    // Helper to render a section (Answers, Authority, etc)
+    function renderDnsSection(title, records) {
+        if (!records || records.length === 0) return '';
+        
+        let rows = records.map(r => {
+            let details = '';
+            
+            // Specific field formatting based on type
+            if (r.type === 'A' || r.type === 'AAAA') {
+                details = `<code>${r.answer || r.address}</code>`;
+            } else if (r.type === 'MX') {
+                details = `Pref: <b>${r.preference}</b> | ${r.exchange || r.answer}`;
+            } else if (r.type === 'NS') {
+                details = `<code>${r.ns || r.answer}</code>`;
+            } else if (r.type === 'SOA') {
+                details = `<div>Serial: <b>${r.serial}</b></div>
+                           <small>Mbox: ${r.mbox} | Refresh: ${r.refresh} | Retry: ${r.retry}</small>`;
+            } else if (r.type === 'RRSIG') {
+                details = `<div>Type Covered: <b>${r.type_covered}</b> | Labels: ${r.labels}</div>
+                           <div style="font-size:0.85em; color:#666; margin-top:2px;">
+                             Exp: ${formatRrsigDate(r.expiration)}<br>
+                             Inc: ${formatRrsigDate(r.inception)}<br>
+                             Signer: ${r.signer_name}
+                           </div>`;
+            } else {
+                // Fallback for other fields
+                details = `<code>${JSON.stringify(r).slice(0, 100)}...</code>`;
+            }
+
+            return `
+                <tr>
+                    <td><span class="type-badge">${r.type}</span></td>
+                    <td>${details}</td>
+                    <td style="white-space:nowrap; color:#666;">${formatTtl(r.ttl)}</td>
+                </tr>
+            `;
+        }).join('');
+
+        return `
+            <div class="detail-section">
+                <h4>${title} (${records.length})</h4>
+                <table class="record-table">
+                    <thead><tr><th>Type</th><th>Data</th><th>TTL</th></tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+        `;
+    }
+
+    function openDnsModal(domain, resolverIp, item) {
+        const statusClass = item.status === 'NOERROR' ? 'text-success' : 'text-danger';
+        const duration = (item.duration * 1000).toFixed(0) + 'ms';
+        
+        let html = `
+            <div style="margin-bottom: 20px; padding-bottom: 10px; border-bottom: 1px solid #eee;">
+                <strong>Resolver:</strong> <code>${resolverIp}</code> &nbsp;|&nbsp; 
+                <strong>Status:</strong> ${item.status} &nbsp;|&nbsp; 
+                <strong>Time:</strong> ${duration}
+            </div>
+        `;
+
+        if (item.data) {
+            html += renderDnsSection('Answers', item.data.answers);
+            html += renderDnsSection('Authority', item.data.authorities); // Note: sometimes called authority or authorities
+            html += renderDnsSection('Additional', item.data.additionals);
+        } else {
+            html += `<p style="color:#666;">No response data available.</p>`;
+            if (item.error) {
+                html += `<div style="background:#fff3cd; padding:10px; border-radius:4px; color:#856404;">Error: ${item.error}</div>`;
+            }
+        }
+
+        openModal(`${domain} @ ${resolverIp}`, html);
+    }
+
+    function openMxModal(domain, mx) {
+        const mxServer = mx.answer ? mx.answer.replace(/\.$/, '') : 'Unknown';
+        
+        let html = `
+            <div class="detail-section">
+                <h4>MX Configuration</h4>
+                <table class="record-table">
+                    <tr>
+                        <th style="width:120px;">Domain</th>
+                        <td><b>${domain}</b></td>
+                    </tr>
+                    <tr>
+                        <th>Target Server</th>
+                        <td><code>${mxServer}</code></td>
+                    </tr>
+                    <tr>
+                        <th>Preference</th>
+                        <td><span class="mx-pref">${mx.preference}</span></td>
+                    </tr>
+                    <tr>
+                        <th>TTL</th>
+                        <td>${formatTtl(mx.ttl)}</td>
+                    </tr>
+                    <tr>
+                        <th>Raw Record</th>
+                        <td><pre style="margin:0; font-size:0.8em; color:#666;">${JSON.stringify(mx, null, 2)}</pre></td>
+                    </tr>
+                </table>
+            </div>
+        `;
+
+        openModal(`MX Records: ${domain}`, html);
+    }
+
+</script>
+
+</body>
+</html>
+

@@ -1,0 +1,11 @@
+version: "3"
+
+services:
+  dnsmonitor:
+    build: ./build
+    container_name: dnsmonitor
+    network_mode: host
+    volumes:
+      - ./data:/app/data
+      - ./registry:/app/registry
+    restart: unless-stopped
