@@ -33,6 +33,9 @@ fi
 
 DNSDIR=$REGDIR/data/dns/
 
+selftest=$(zdns --name-servers=$RECURSERVERS AAAA dns-monitor.gensokyo.dn42 -q | jq -r '.results.AAAA.data.answers[]? | select(.type=="AAAA").answer')
+[ "$selftest" != "" ] || exit 0
+
 echo "gen nameservers.json"
 #[ -f "data/nameservers.json" ] || \
 ls $DNSDIR | zdns --name-servers=$DELESERVERS NS --output-file=data/nameservers.json
